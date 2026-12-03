@@ -1,0 +1,72 @@
+
+name: Build Kira Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Upstream tag or commit SHA"
+        required: true
+        default: "v1.7.8"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    name: Build Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout upstream source
+        uses: actions/checkout@v6
+        with:
+          repository: caolib/kira
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev \
+            libstdc++-12-dev
+
+      - name: Set up Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Build Linux
+        run: flutter build linux --release
+
+      - name: Package Linux bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SHA=$(git rev-parse --short HEAD)
+          mkdir -p dist
+
+          test -x build/linux/x64/release/bundle/kira
+
+          tar -czf "dist/kira-${SHA}-linux-x64.tar.gz" \
+            -C build/linux/x64/release/bundle .
+
+          git rev-parse HEAD > dist/source-commit.txt
+
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: kira-linux-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
